@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Meu Monitor de Transmissão</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-storage.js"></script>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyCXTQ932v0Amnbtha01BzFsUfUZKnwYQIA",
+            authDomain: "chofer-522be.firebaseapp.com",
+            databaseURL: "https://chofer-522be-default-rtdb.firebaseio.com",
+            projectId: "chofer-522be",
+            storageBucket: "chofer-522be.firebasestorage.app",
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const storage = firebase.storage();
+        const database = firebase.database();
+
+        // **ESCUTA ATUALIZAÇÕES EM TEMPO REAL**
+        function monitorarCanal(id) {
+            database.ref('transmissao/' + id).on('value', (snapshot) => {
+                if (snapshot.exists()) {
+                    const dados = snapshot.val();
+                    const preview = document.getElementById('preview-' + id);
+                    const status = document.getElementById('status-' + id);
+                    
+                    // MOSTRA O VÍDEO EM TEMPO REAL
+                    if (dados.videoUrl) {
+                        preview.innerHTML = `<video src="${dados.videoUrl}" controls style="width:100%; height:100%; object-fit: cover;"></video>`;
+                        status.innerText = "✅ ONLINE";
+                        status.style.color = "#00ff00";
+                    }
+                }
+            });
+        }
+
+        function publicarVideo(id) {
+            const arquivo = document.getElementById('input-' + id).files[0];
+            const titulo = document.getElementById('titulo-' + id).value || `Canal ${id}`;
+            const barra = document.getElementById('barra-' + id);
+            const status = document.getElementById('status-' + id);
+            const preview = document.getElementById('preview-' + id);
+
+            if (!arquivo) return alert("Selecione um vídeo!");
+
+            const arquivoRef = storage.ref().child('videos/capitulo_' + id);
+            const upload = arquivoRef.put(arquivo);
+
+            upload.on('state_changed', 
+                (snapshot) => {
+                    const percentual = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+                    barra.style.width = percentual + '%';
+                    status.innerText = Math.round(percentual) + '%';
+                }, 
+                (erro) => { 
+                    alert("Erro: " + erro.message);
+                    status.innerText = "❌ ERRO";
+                }, 
+                () => {
+                    upload.snapshot.ref.getDownloadURL().then((url) => {
+                        const validade = Date.now() + (17 * 60 * 60 * 1000);
+                        
+                        // **SINCRONIZA COM O BANCO DE DADOS**
+                        database.ref('transmissao/' + id).set({
+                            videoUrl: url,
+                            titulo: titulo,
+                            expira: validade
+                        });
+
+                        status.innerText = "✅ ONLINE";
+                        status.style.color = "#00ff00";
+                        preview.innerHTML = `<video src="${url}" controls style="width:100%; height:100%; object-fit: cover;"></video>`;
+                    });
+                }
+            );
+        }
+
+        // **MONITORA TODOS OS CANAIS**
+        window.addEventListener('load', () => {
+            for(let i = 1; i <= 12; i++) {
+                monitorarCanal(i);
+            }
+        });
+    </script>
+    <style>
+        body { background: #111; color: white; font-family: sans-serif; }
+        .grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; padding: 20px; }
+        .bloco { background: #222; padding: 10px; border-radius: 10px; border: 1px solid #444; }
+        .preview-box { background: #000; height: 120px; border-radius: 5px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .preview-box video { width: 100%; height: 100%; object-fit: cover; }
+        .fundo-barra { background: #444; height: 8px; border-radius: 4px; margin: 5px 0; overflow: hidden; }
+        .progresso { background: #00ff00; width: 0%; height: 100%; transition: 0.1s; }
+        button { background: #e50914; color: white; border: none; padding: 10px; width: 100%; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        input { margin-bottom: 5px; width: 100%; font-size: 10px; }
+        .titulo-input { background: #333; color: white; border: 1px solid #555; padding: 5px; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <h2 style="text-align:center">📺 MONITOR DE CONTROLE</h2>
+    <div class="grade">
+        <script>
+            for(let i=1; i<=12; i++) {
+                document.write(`
+                    <div class="bloco">
+                        <div id="preview-${i}" class="preview-box"><small style="color:#444">Aguardando...</small></div>
+                        <div class="fundo-barra"><div class="progresso" id="barra-${i}"></div></div>
+                        <div id="status-${i}" style="font-size:11px; margin-bottom:5px;">Canal ${i}</div>
+                        <input type="text" id="titulo-${i}" placeholder="Título da novela (opcional)" class="titulo-input">
+                        <input type="file" id="input-${i}" accept="video/*">
+                        <button onclick="publicarVideo(${i})">SUBIR VÍDEO</button>
+                    </div>
+                `);
+            }
+        </script>
+    </div>
+</body>
+</html>
